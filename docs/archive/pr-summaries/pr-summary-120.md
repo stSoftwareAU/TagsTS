@@ -23,9 +23,9 @@ Closes #120.
   `id-token: write`. The workflow edits add only `environment: production`;
   action pins, timeouts, checkout settings, version-derived tags, SBOM
   generation and attachment, and `deno publish` stay intact.
-- Retain tokenless JSR OIDC. The inspected registry implementation accepts an
-  environment-based subject without a trust-policy change; no operational
-  prerequisite or follow-up is required.
+- Keep OIDC authentication without storing a JSR token. The inspected registry
+  implementation accepts an environment-based subject without a trust-policy
+  change; no operational prerequisite or follow-up is required.
 - Validate parsed YAML, including scalar and mapped Environment names. Reuse
   `tools/BranchFilter.ts` to check the allowed and refused branch examples.
 
@@ -117,7 +117,11 @@ Used the existing Deno YAML parser, branch matcher and test runner.
 
 ## Merge verification
 
-Hosted CI and routine PR review remain pending the worker's PR creation.
+The version workflow bumped the package from `1.0.41` to `1.0.42`. On
+`a4a4bd7c126c`, 11 hosted checks passed and only spelling failed. Both flagged
+passages now explain that OIDC requires no stored JSR token. Local CSpell,
+Markdown lint and Deno formatting checks passed. Hosted verification of the
+revised wording is pending.
 
 ## Not performed and remaining risk
 

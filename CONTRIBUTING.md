@@ -18,11 +18,11 @@ deployment policy permits only `Develop`. Their push triggers remain restricted
 to `Develop`; the release tag comes from the version in `deno.json`. The
 Environment binding adds no reviewer or wait timer.
 
-JSR publishing keeps tokenless OIDC authentication. The binding changes the
-default OIDC subject to include `environment:production`; JSR authorises the
-linked repository using its repository ID, with the existing scope membership
-and audience permission checks. No registry trust change is required for this
-binding.
+Publishing to JSR uses OIDC and requires no stored JSR token. The binding
+changes the default OIDC subject to include `environment:production`; JSR
+authorises the linked repository using its repository ID, with the existing
+scope membership and audience permission checks. No registry trust change is
+required for this binding.
 
 ```mermaid
 %%{init: {"gitGraph": {"mainBranchName": "Develop"}}}%%
