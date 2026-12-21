@@ -2,6 +2,7 @@
 
 Bound the GitHub Release `release` job and JSR `publish` job to the existing
 `production` Environment so its Develop-only deployment policy governs them.
+
 Closes #120.
 
 - [x] Verify trigger and OIDC compatibility.
