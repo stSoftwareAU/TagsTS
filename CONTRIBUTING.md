@@ -13,6 +13,17 @@ Every push to `Develop` publishes the package to
 `v<version>` tag and GitHub Release (`github-release.yml`), so a merge is a
 release.
 
+Both deployment jobs bind to the existing `production` GitHub Environment, whose
+deployment policy permits only `Develop`. Their push triggers remain restricted
+to `Develop`; the release tag comes from the version in `deno.json`. The
+Environment binding adds no reviewer or wait timer.
+
+Publishing to JSR uses OIDC and requires no stored JSR token. The binding
+changes the default OIDC subject to include `environment:production`; JSR
+authorises the linked repository using its repository ID, with the existing
+scope membership and audience permission checks. No registry trust change is
+required for this binding.
+
 ```mermaid
 %%{init: {"gitGraph": {"mainBranchName": "Develop"}}}%%
 gitGraph
