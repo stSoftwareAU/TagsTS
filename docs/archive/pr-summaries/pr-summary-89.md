@@ -9,8 +9,8 @@ requires `quality`, `spellcheck`, `actionlint`, `shellcheck` and
 A new test, `test/RequiredChecks.ts`, fails if any required context stops
 matching a workflow job that reports on pull requests into `Develop`.
 CONTRIBUTING.md documents the checks and the command an admin runs to apply the
-ruleset. Applying it to the live repository needs admin rights this run does
-not have, so that step is still open. Part of #89.
+ruleset. Applying it to the live repository needs admin rights this run does not
+have, so that step is still open. Part of #89.
 
 ## Spec
 
@@ -18,22 +18,22 @@ not have, so that step is still open. Part of #89.
 
 - The real fix is a repository setting, and the worker account has
   `admin:false, maintain:false` on this repository, so it cannot edit the
-  ruleset itself. The in-repo part is a reviewable body for the API call plus
-  a test that keeps it correct.
+  ruleset itself. The in-repo part is a reviewable body for the API call plus a
+  test that keeps it correct.
 - With the ruleset in the repo, the admin applies a reviewed file with one
   command instead of clicking the contexts in by hand. A later job rename or
-  trigger change that would leave a required check never reporting (which
-  blocks every merge) or matching nothing now fails `quality`.
+  trigger change that would leave a required check never reporting (which blocks
+  every merge) or matching nothing now fails `quality`.
 
 ### Essential Design Decisions
 
 - The JSON mirrors every live rule of ruleset 20903678 (linear history, strict
-  status checks, the pull-request review rule), because `PUT` replaces the
-  whole `rules` array. Only the five contexts are added. `bypass_actors` is
-  left out, because the worker cannot read it without admin rights.
+  status checks, the pull-request review rule), because `PUT` replaces the whole
+  `rules` array. Only the five contexts are added. `bypass_actors` is left out,
+  because the worker cannot read it without admin rights.
 - `reportsOnPullRequestsInto` is a conservative stand-in for GitHub's trigger
-  matching and fails closed. It accepts only a literal `Develop`, `*` or `**`
-  in `pull_request.branches`, and a `push` trigger whose `branches-ignore` lists
+  matching and fails closed. It accepts only a literal `Develop`, `*` or `**` in
+  `pull_request.branches`, and a `push` trigger whose `branches-ignore` lists
   only `Develop`. It rejects `paths`/`paths-ignore` filters and
   `pull_request.branches-ignore`, because a required check behind any of those
   can stay pending forever. The limit is marked with `SIMPLE-ON-PURPOSE`.
@@ -54,8 +54,9 @@ not have, so that step is still open. Part of #89.
   check have no effect: `quality.yml` is `.github/workflows/quality.yml`, which
   this PR reads but does not change, and `test/Codeowners.ts` does not exist on
   `Develop`.
-- Checked live on 2026-12-22: `gh api repos/stSoftwareAU/TagsTS/rulesets/20903678`
-  still requires only `gitleaks`, `markdownlint` and `dependency-review`.
+- Checked live on 2026-12-22:
+  `gh api repos/stSoftwareAU/TagsTS/rulesets/20903678` still requires only
+  `gitleaks`, `markdownlint` and `dependency-review`.
 - An earlier run found that merged PR #107's head commit has check runs named
   `quality`, `actionlint`, `shellcheck`, `spellcheck` and `Semgrep SAST scan`
   from the GitHub Actions app (integration_id 15368). This shows the
@@ -86,8 +87,8 @@ flowchart LR
 ## Test Plan
 
 - Added `test/RequiredChecks.ts`:
-  - Unit tests for `requiredContexts`, which throws a named error when the
-    rule, the rules array or the checks array is missing.
+  - Unit tests for `requiredContexts`, which throws a named error when the rule,
+    the rules array or the checks array is missing.
   - Unit tests for `jobCheckNames`: the job `name` wins over the job id
     (`Semgrep SAST scan`), and the id is used when there is no string name.
   - Unit tests for `reportsOnPullRequestsInto`. It covers string, array and
@@ -113,8 +114,8 @@ flowchart LR
 
 ## Not done / not checked
 
-- The live ruleset has not been changed or verified after an apply. That is
-  the external step above.
+- The live ruleset has not been changed or verified after an apply. That is the
+  external step above.
 - PRs from forks will not get a `quality` run. This is documented, and the
   workflow is unchanged.
 - `bypass_actors` on the live ruleset could not be read without admin rights.
