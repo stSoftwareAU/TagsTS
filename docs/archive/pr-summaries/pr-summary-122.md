@@ -11,8 +11,10 @@ before `npm install` or the lint runs. The new `test/NodeRuntimePins.ts` checks
 that every `setup-node` step in the repository's workflows stays pinned this
 way.
 
-The only criterion still open is the CI result on the PR, which can only be
-observed after the push. Part of #122.
+The only criterion still open is the CI result on the PR itself. Both CI runs
+already made on head `ca54ab7` passed, including a dispatched run of the changed
+`markdown-lint.yml`. The checks that run only on pull requests cannot run until
+the PR is opened. Part of #122.
 
 ## Spec
 
@@ -86,8 +88,13 @@ flowchart LR
   `test/NodeRuntimePins.ts::markdown-lint asserts Node before installing anything`
   — reviewer: met
 - **partial** — CI on the PR passes, with no check weakened or removed. —
-  evidence: the diff removes and weakens no check; `./quality.sh` passed on the
-  head — reviewer: partial — reason: CI not yet verified — remaining:
+  evidence: the diff removes and weakens no check and edits no existing test;
+  on head `ca54ab7`, run 51152165922 (`quality.yml`, push, 247 passed) and run
+  51152454756 (`markdown-lint.yml`, workflow_dispatch: installed and asserted
+  `v26.15.1`, then markdownlint found 0 issues) both passed; `actionlint` is
+  clean — reviewer: partial — reason: no PR exists yet, so the PR-only checks
+  (actionlint, dependency-review, semgrep, shellcheck, gitleaks,
+  update-package-version) have not run on the head — remaining:
   merge-verification-only
 - **unrequested** — the new `test/NodeRuntimePins.ts` validator, which applies
   the pin and assertion rule to every workflow — reviewer: unrequested — reason:
@@ -144,10 +151,19 @@ flowchart LR
 - `./quality.sh < /dev/null` on head be997c0: `ok | 247 passed | 0 failed`.
 - cspell with `.github/workflows/cspell.json` on `test/NodeRuntimePins.ts` found
   0 issues.
+- CI on the pushed head `ca54ab7`:
+  - Run 51152165922 (`quality.yml`, push) succeeded with 247 passed.
+  - Run 51152454756 (`markdown-lint.yml`, dispatched on the branch) succeeded.
+    The log shows `Acquiring 26.15.1`, `node: v26.15.1`, and the
+    `Assert pinned Node runtime` step passing before `npm install`.
+- `actionlint .github/workflows/*.yml` is clean locally.
 
 ## Not done
 
-- CI on the PR has not been observed. It runs after the push.
+- CI on the PR has not been observed, because no PR exists yet. The push and
+  dispatch runs on the head passed. The checks that run only on pull requests
+  (actionlint, dependency-review, semgrep, shellcheck, gitleaks,
+  update-package-version) run once the PR is opened as ready for review.
 - The cited nodejs.org advisory pages could not be read (HTTP 403 from the
   container proxy). The patched floors come from the issue. The 26.15.1 release
   was confirmed through GitHub.
