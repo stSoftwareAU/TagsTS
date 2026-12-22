@@ -26,7 +26,11 @@ jobs:
       # actions/setup-node@v5
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
-          node-version: "lts/*"
+          node-version: "26.15.1"
+      # Fail before anything is installed if setup-node resolved a
+      # different Node from the pin (Issue #122).
+      - name: Assert pinned Node runtime
+        run: test "$(node --version)" = "v26.15.1"
       - name: Install markdownlint-cli2
         run: npm install -g markdownlint-cli2@0.23.3
       - name: Run markdownlint-cli2
