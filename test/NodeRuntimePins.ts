@@ -1,8 +1,11 @@
 // Every `actions/setup-node` step in `.github/workflows/` must pin an exact
 // Node release at or above its line's patched floor, and the next step must
-// assert the runtime before anything is installed (Issue #122).
+// assert the runtime before anything is installed (Issue #122). The assertion
+// step must be unconditional: no `if`, `continue-on-error` or `shell` key, and
+// a `run` of just the assertion (optionally after `set -euo pipefail`).
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import { parse } from "@std/yaml";
+import { loadWorkflowDocs } from "./ActionPins.ts";
 
 // See https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability
 // and https://nodejs.org/en/blog/vulnerability/december-2026-security-releases.
@@ -70,27 +73,25 @@ export function nodeRuntimeProblems(
     const expected = `test "$(node --version)" = "v${nodeVersion}"`;
     const next = steps[i + 1];
     const run = next?.run;
-    const asserted = typeof run === "string" &&
-      run.split(/\r?\n/).some((line) => line.trim() === expected);
+    let asserted = false;
+    if (
+      next !== undefined && typeof run === "string" &&
+      !("if" in next) && !("continue-on-error" in next) && !("shell" in next)
+    ) {
+      const lines = run.split(/\r?\n/).map((l) => l.trim()).filter((l) =>
+        l !== ""
+      );
+      asserted = (lines.length === 1 && lines[0] === expected) ||
+        (lines.length === 2 && lines[0] === "set -euo pipefail" &&
+          lines[1] === expected);
+    }
     if (!asserted) {
-      problems.push(`${prefix} the next step must run ${expected}`);
+      problems.push(
+        `${prefix} the next step must run only ${expected}, with no if, continue-on-error or shell`,
+      );
     }
   });
   return problems;
-}
-
-async function workflowFiles(): Promise<string[]> {
-  const dir = ".github/workflows";
-  const files: string[] = [];
-  for await (const entry of Deno.readDir(dir)) {
-    if (
-      entry.isFile &&
-      (entry.name.endsWith(".yml") || entry.name.endsWith(".yaml"))
-    ) {
-      files.push(`${dir}/${entry.name}`);
-    }
-  }
-  return files.sort();
 }
 
 type Step = Record<string, unknown>;
@@ -106,8 +107,7 @@ function jobsOf(doc: unknown): Array<[string, Step[]]> {
 Deno.test("workflows pin patched Node and assert the runtime", async () => {
   const all: string[] = [];
   let setupNodeSteps = 0;
-  for (const file of await workflowFiles()) {
-    const doc = parse(await Deno.readTextFile(file));
+  for (const [file, doc] of await loadWorkflowDocs()) {
     for (const [jobName, steps] of jobsOf(doc)) {
       for (const step of steps) {
         if (
@@ -201,6 +201,7 @@ Deno.test("non-exact node-version values are rejected", () => {
 Deno.test("versions below the patched floor are rejected", () => {
   expectOne(validSteps("26.15.0"), "below the patched floor 26.15.1");
   expectOne(validSteps("24.23.9"), "below the patched floor 24.24.0");
+  expectOne(validSteps("22.23.9"), "below the patched floor 22.24.0");
 });
 
 Deno.test("unsupported Node lines are rejected", () => {
@@ -235,6 +236,24 @@ Deno.test("assertion masked with || true is rejected", () => {
   const steps = validSteps();
   steps[1] = { run: 'test "$(node --version)" = "v26.15.1" || true' };
   expectOne(steps, "next step must run");
+});
+
+const ASSERT_RUN = 'test "$(node --version)" = "v26.15.1"';
+
+Deno.test("assertion step that cannot fail the job is rejected", () => {
+  const variants: Step[] = [
+    { if: false, run: ASSERT_RUN },
+    { if: "${{ false }}", run: ASSERT_RUN },
+    { "continue-on-error": true, run: ASSERT_RUN },
+    { shell: "python {0}", run: ASSERT_RUN },
+    { run: `set -euo pipefail\nexit 0\n${ASSERT_RUN}` },
+    { run: `if false; then\n  ${ASSERT_RUN}\nfi` },
+  ];
+  for (const variant of variants) {
+    const steps = validSteps();
+    steps[1] = variant;
+    expectOne(steps, "next step must run");
+  }
 });
 
 Deno.test("assertion placed after the install step is rejected", () => {
