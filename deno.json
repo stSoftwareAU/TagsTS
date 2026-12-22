@@ -1,6 +1,6 @@
 {
   "name": "@stsoftware/tags",
-  "version": "1.0.43",
+  "version": "1.0.44",
   "exports": {
     "./mod": "./mod.ts",
     "./App": "./App.ts"
