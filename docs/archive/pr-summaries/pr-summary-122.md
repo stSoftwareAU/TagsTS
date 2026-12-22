@@ -88,8 +88,8 @@ flowchart LR
   `test/NodeRuntimePins.ts::markdown-lint asserts Node before installing anything`
   — reviewer: met
 - **partial** — CI on the PR passes, with no check weakened or removed. —
-  evidence: the diff removes and weakens no check and edits no existing test;
-  on head `ca54ab7`, run 51152165922 (`quality.yml`, push, 247 passed) and run
+  evidence: the diff removes and weakens no check and edits no existing test; on
+  head `ca54ab7`, run 51152165922 (`quality.yml`, push, 247 passed) and run
   51152454756 (`markdown-lint.yml`, workflow_dispatch: installed and asserted
   `v26.15.1`, then markdownlint found 0 issues) both passed; `actionlint` is
   clean — reviewer: partial — reason: no PR exists yet, so the PR-only checks
