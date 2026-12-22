@@ -37,15 +37,15 @@ have, so that step is still open. Part of #89.
   filter, or `branches` listing a literal `Develop`, `*` or `**` with no `!`
   pattern. It rejects `paths`, `paths-ignore` and `branches-ignore`. A `types`
   list must include `opened`, `synchronize` and `reopened`, and also
-  `ready_for_review` when the job's `if:` skips drafts. For `push` it accepts
-  no filter or a `branches-ignore` listing only `Develop`, and rejects
-  `branches`, `paths`, `paths-ignore`, and `tags`/`tags-ignore` without
-  `branches-ignore` (a tags-only push never runs for branch pushes). An event
-  value that is neither null nor an object fails closed. The live test also
-  passes the required job: a skipped job reports as passing, so a job with
-  `needs`, `strategy.matrix`, a reusable-workflow `uses`, or any `if:` other
-  than the repository's exact draft-skip expression fails closed. The limit is
-  marked with `SIMPLE-ON-PURPOSE`.
+  `ready_for_review` when the job's `if:` skips drafts. For `push` it accepts no
+  filter or a `branches-ignore` listing only `Develop`, and rejects `branches`,
+  `paths`, `paths-ignore`, and `tags`/`tags-ignore` without `branches-ignore` (a
+  tags-only push never runs for branch pushes). An event value that is neither
+  null nor an object fails closed. The live test also passes the required job: a
+  skipped job reports as passing, so a job with `needs`, `strategy.matrix`, a
+  reusable-workflow `uses`, or any `if:` other than the repository's exact
+  draft-skip expression fails closed. The limit is marked with
+  `SIMPLE-ON-PURPOSE`.
 - `quality.yml` keeps its `push` trigger. Its job commits fmt/lint fixes back
   using the `ACTIONS_PUSH` secret, so adding a `pull_request` trigger would be a
   design change, not a safe edit. The issue's alternative was to "confirm the
@@ -105,18 +105,17 @@ flowchart LR
   - Unit tests for `jobCheckNames`: the job `name` wins over the job id
     (`Semgrep SAST scan`), and the id is used when there is no string name.
   - Unit tests for `reportsOnPullRequestsInto`, `skipsDrafts`,
-    `jobAlwaysReports` and `findJob`.
-    They cover string, array and object triggers, and pair each refusal with a
-    near-identical allowed case. Refused: `branches: [main]`,
-    `branches-ignore: ["**"]`, `push` limited to `Develop`, `paths`/
-    `paths-ignore` on either trigger, `pull_request.branches-ignore`,
+    `jobAlwaysReports` and `findJob`. They cover string, array and object
+    triggers, and pair each refusal with a near-identical allowed case. Refused:
+    `branches: [main]`, `branches-ignore: ["**"]`, `push` limited to `Develop`,
+    `paths`/ `paths-ignore` on either trigger, `pull_request.branches-ignore`,
     `types: [closed]`, `[opened]` or `[opened, reopened]`, a string `types`,
     `branches: ["**", "!Develop"]`, a non-string branch entry, `push` with only
     `tags` or `tags-ignore`, a draft-skipping job whose trigger lacks
     `ready_for_review`, a job with `needs`, `strategy.matrix`, `uses`,
     `if: false` or any other `if:` (including
-    `!github.event.pull_request['draft']`), and `push: "x"`,
-    `push: [Develop]`, `pull_request: true` or `pull_request: []`.
+    `!github.event.pull_request['draft']`), and `push: "x"`, `push: [Develop]`,
+    `pull_request: true` or `pull_request: []`.
   - Live tests on the committed file. The ruleset requires exactly the eight
     contexts, each with integration_id 15368, and keeps Develop's existing
     protection. Each required context matches exactly one workflow job that
@@ -129,9 +128,8 @@ flowchart LR
   `tags: ["v*"]` or `tags-ignore: ["v*"]`, `pull_request.types: [closed]` and
   `branches: ["**", "!Develop"]`. It also returned true for a job with
   `needs: [x]`, `if: false`, `if: github.event_name == 'pull_request'` on a
-  `push` trigger, a bracketed draft check, or a matrix, and for
-  `push: "x"` and `pull_request: true`. The current helper returns false for
-  each.
+  `push` trigger, a bracketed draft check, or a matrix, and for `push: "x"` and
+  `pull_request: true`. The current helper returns false for each.
 - `deno test --allow-read=. test/RequiredChecks.ts test/ContributingDocs.ts`
   passed. `test/ContributingDocs.ts` still passes after the CONTRIBUTING.md
   edit.
