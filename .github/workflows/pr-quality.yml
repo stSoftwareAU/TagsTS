@@ -1,0 +1,58 @@
+name: PR Quality
+
+# Read-only counterpart of quality.yml (Issue #89). quality.yml fixes
+# formatting and pushes the result back with a privileged secret, so it only
+# runs on `push` in this repository and never reports on pull requests from
+# forks. This workflow runs on `pull_request`, so the `pr-quality` check reports
+# on every pull request into Develop, forks included, and is the test gate the
+# Develop-2 ruleset requires. It checks only; it never commits.
+
+on:
+  pull_request:
+    # Draft PRs are work in progress (owner, 2026-10-23): CI runs
+    # once, when the PR is marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pr-quality:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # No token is passed and no credentials are persisted: this job has no
+      # secret and nothing it runs can push.
+      - name: Checkout Code
+        # actions/checkout@v6.0.2
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+
+      - name: Setup Deno
+        # denoland/setup-deno@v2.0.4
+        uses: denoland/setup-deno@667a34cdef165d8d2b2e98dde39547c9daac7282
+
+      - name: Check Format
+        run: deno fmt --check
+
+      - name: Lint Code
+        run: deno lint
+
+      - name: Check
+        run: |
+          set -euo pipefail
+          deno check
+
+      # Same least-privilege flags as quality.yml (Issue #38): no net/run/env,
+      # writes confined to the runner temp dir.
+      - name: Test
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          deno test --allow-read=".,$RUNNER_TEMP" --allow-write="$RUNNER_TEMP" --reporter=dot test/*.ts

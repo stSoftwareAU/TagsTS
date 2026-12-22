@@ -16,7 +16,7 @@
           { "context": "gitleaks", "integration_id": 15368 },
           { "context": "markdownlint", "integration_id": 15368 },
           { "context": "dependency-review", "integration_id": 15368 },
-          { "context": "quality", "integration_id": 15368 },
+          { "context": "pr-quality", "integration_id": 15368 },
           { "context": "spellcheck", "integration_id": 15368 },
           { "context": "actionlint", "integration_id": 15368 },
           { "context": "shellcheck", "integration_id": 15368 },

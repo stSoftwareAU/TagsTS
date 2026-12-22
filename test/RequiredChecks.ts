@@ -88,10 +88,10 @@ const DEFAULT_PR_TYPES = ["opened", "synchronize", "reopened"];
  *   `synchronize` and `reopened`, plus `ready_for_review` when `job` skips
  *   drafts (the string/array/null forms use only the default types, so they
  *   fail closed for such a job).
- * - `push` counts with no filter, or with `branches-ignore` listing only
- *   `base`. `branches`, `paths` and `paths-ignore` fail closed, as do `tags`
- *   and `tags-ignore` without `branches-ignore` (a tags-only push never runs
- *   for branch pushes).
+ * - `push` never counts: a push event fires in the repository that was pushed
+ *   to, so a pull request from a fork never triggers it here and a required
+ *   check behind it would stay pending forever (Issue #89). A job may keep a
+ *   `push` trigger alongside a covering `pull_request` one.
  * - An event value that is neither null nor an object fails closed.
  * - When `job` is given it must pass `jobAlwaysReports`.
  */
@@ -110,13 +110,11 @@ export function reportsOnPullRequestsInto(
     ? on
     : [];
   if (events.length > 0) {
-    return events.includes("push") ||
-      (events.includes("pull_request") && !drafts);
+    return events.includes("pull_request") && !drafts;
   }
   if (on === null || typeof on !== "object") return false;
-  return ("pull_request" in on &&
-    pullRequestCovers(on.pull_request, base, drafts)) ||
-    ("push" in on && pushCovers(on.push, base));
+  return "pull_request" in on &&
+    pullRequestCovers(on.pull_request, base, drafts);
 }
 
 function pullRequestCovers(pr: Any, base: string, drafts: boolean): boolean {
@@ -143,19 +141,6 @@ function pullRequestCovers(pr: Any, base: string, drafts: boolean): boolean {
       typeof b !== "string" || b.startsWith("!")
     ) &&
     branches.some((b: unknown) => b === base || b === "*" || b === "**");
-}
-
-function pushCovers(push: Any, base: string): boolean {
-  if (push === null) return true;
-  if (typeof push !== "object" || Array.isArray(push)) return false;
-  if ("branches" in push || "paths" in push || "paths-ignore" in push) {
-    return false;
-  }
-  const ignore = push["branches-ignore"];
-  if (ignore === undefined || ignore === null) {
-    return !("tags" in push || "tags-ignore" in push);
-  }
-  return Array.isArray(ignore) && ignore.every((b: unknown) => b === base);
 }
 
 Deno.test("requiredContexts throws when the rule is missing", () => {
@@ -205,7 +190,11 @@ jobs:
 
 Deno.test("reportsOnPullRequestsInto handles string and array triggers", () => {
   assert(reportsOnPullRequestsInto({ on: "pull_request" }, "Develop"));
-  assert(reportsOnPullRequestsInto({ on: "push" }, "Develop"));
+  assert(!reportsOnPullRequestsInto({ on: "push" }, "Develop"));
+  assert(!reportsOnPullRequestsInto({ on: ["push"] }, "Develop"));
+  assert(
+    reportsOnPullRequestsInto({ on: ["push", "pull_request"] }, "Develop"),
+  );
   assert(!reportsOnPullRequestsInto({ on: "workflow_dispatch" }, "Develop"));
   assert(
     reportsOnPullRequestsInto(
@@ -244,25 +233,48 @@ Deno.test("reportsOnPullRequestsInto handles pull_request filters", () => {
   );
 });
 
-Deno.test("reportsOnPullRequestsInto handles push filters", () => {
+Deno.test("reportsOnPullRequestsInto never counts a push trigger alone", () => {
+  // A push event fires in the repository pushed to, so a fork PR never gets
+  // it: a required check behind it would stay pending forever (Issue #89).
   const push = (p: unknown) => ({ on: { push: p } });
-  assert(reportsOnPullRequestsInto(push(null), "Develop"));
-  assert(reportsOnPullRequestsInto(push({}), "Develop"));
+  assert(!reportsOnPullRequestsInto(push(null), "Develop"));
+  assert(!reportsOnPullRequestsInto(push({}), "Develop"));
   assert(
-    reportsOnPullRequestsInto(
+    !reportsOnPullRequestsInto(
       push({ "branches-ignore": ["Develop"] }),
       "Develop",
     ),
   );
   assert(
-    !reportsOnPullRequestsInto(push({ "branches-ignore": ["**"] }), "Develop"),
-  );
-  assert(
     !reportsOnPullRequestsInto(push({ branches: ["Develop"] }), "Develop"),
   );
   assert(
+    !reportsOnPullRequestsInto(
+      push({ tags: ["v*"], "branches-ignore": ["Develop"] }),
+      "Develop",
+    ),
+  );
+  // Alongside a valid pull_request trigger the push trigger is harmless.
+  assert(
     reportsOnPullRequestsInto(
-      { on: { push: { branches: ["Develop"] }, pull_request: null } },
+      {
+        on: {
+          push: { "branches-ignore": ["Develop"] },
+          pull_request: null,
+        },
+      },
+      "Develop",
+    ),
+  );
+  // ... but it never rescues a pull_request trigger that does not cover.
+  assert(
+    !reportsOnPullRequestsInto(
+      {
+        on: {
+          push: { "branches-ignore": ["Develop"] },
+          pull_request: { paths: ["src/**"] },
+        },
+      },
       "Develop",
     ),
   );
@@ -286,25 +298,6 @@ Deno.test("reportsOnPullRequestsInto fails closed on path filters", () => {
       {
         on: { pull_request: { types: ["opened", "synchronize", "reopened"] } },
       },
-      "Develop",
-    ),
-  );
-  assert(
-    !reportsOnPullRequestsInto(
-      {
-        on: {
-          push: {
-            "branches-ignore": ["Develop"],
-            "paths-ignore": ["docs/**"],
-          },
-        },
-      },
-      "Develop",
-    ),
-  );
-  assert(
-    reportsOnPullRequestsInto(
-      { on: { push: { "branches-ignore": ["Develop"] } } },
       "Develop",
     ),
   );
@@ -355,26 +348,19 @@ Deno.test("reportsOnPullRequestsInto needs ready_for_review for a draft-skipping
       job,
     ),
   );
-  // A push trigger has no drafts, so draft skipping does not matter there.
-  assert(reportsOnPullRequestsInto({ on: "push" }, "Develop", job));
-  assert(
-    reportsOnPullRequestsInto(
-      { on: { push: { "branches-ignore": ["Develop"] } } },
-      "Develop",
-      job,
-    ),
-  );
+  assert(!reportsOnPullRequestsInto({ on: "push" }, "Develop", job));
 });
 
 Deno.test("reportsOnPullRequestsInto fails closed on jobs that can be skipped", () => {
   const pr = { on: { pull_request: null } };
-  const push = { on: "push" };
+  const all = {
+    on: { pull_request: { types: ["opened", "synchronize", "reopened"] } },
+  };
   assert(jobAlwaysReports({}));
   assert(jobAlwaysReports({ if: DRAFT_SKIP_IF }));
-  assert(reportsOnPullRequestsInto(push, "Develop", {}));
-  assert(reportsOnPullRequestsInto(push, "Develop", { if: DRAFT_SKIP_IF }));
+  assert(reportsOnPullRequestsInto(all, "Develop", {}));
   assert(
-    !reportsOnPullRequestsInto(push, "Develop", {
+    !reportsOnPullRequestsInto(all, "Develop", {
       if: "github.event_name == 'pull_request'",
     }),
   );
@@ -409,7 +395,7 @@ Deno.test("reportsOnPullRequestsInto fails closed on jobs that can be skipped", 
 });
 
 Deno.test("reportsOnPullRequestsInto fails closed on malformed event values", () => {
-  assert(reportsOnPullRequestsInto({ on: { push: null } }, "Develop"));
+  assert(!reportsOnPullRequestsInto({ on: { push: null } }, "Develop"));
   assert(!reportsOnPullRequestsInto({ on: { push: "x" } }, "Develop"));
   assert(!reportsOnPullRequestsInto({ on: { push: ["Develop"] } }, "Develop"));
   assert(reportsOnPullRequestsInto({ on: { pull_request: {} } }, "Develop"));
@@ -424,32 +410,6 @@ Deno.test("reportsOnPullRequestsInto fails closed on negated branch patterns", (
   assert(!reportsOnPullRequestsInto(on(["Develop", "!Dev*"]), "Develop"));
   assert(!reportsOnPullRequestsInto(on(["Develop", 5]), "Develop"));
   assert(!reportsOnPullRequestsInto(on("Develop"), "Develop"));
-});
-
-Deno.test("reportsOnPullRequestsInto fails closed on tag-only push triggers", () => {
-  const push = (p: unknown) => ({ on: { push: p } });
-  assert(!reportsOnPullRequestsInto(push({ tags: ["v*"] }), "Develop"));
-  assert(
-    !reportsOnPullRequestsInto(push({ "tags-ignore": ["v*"] }), "Develop"),
-  );
-  assert(
-    reportsOnPullRequestsInto(
-      push({ tags: ["v*"], "branches-ignore": ["Develop"] }),
-      "Develop",
-    ),
-  );
-  assert(
-    reportsOnPullRequestsInto(
-      push({ "tags-ignore": ["v*"], "branches-ignore": ["Develop"] }),
-      "Develop",
-    ),
-  );
-  assert(
-    !reportsOnPullRequestsInto(
-      push({ tags: ["v*"], branches: ["Develop"] }),
-      "Develop",
-    ),
-  );
 });
 
 Deno.test("findJob returns the job behind a check-run name", () => {
@@ -479,7 +439,7 @@ Deno.test("ruleset requires every CI gate", async () => {
       "dependency-review",
       "gitleaks",
       "markdownlint",
-      "quality",
+      "pr-quality",
       "shellcheck",
       "spellcheck",
     ].sort(),
