@@ -50,10 +50,29 @@ export function findJob(doc: unknown, name: string): Any {
   return undefined;
 }
 
-/** True when the job's `if:` skips draft pull requests. */
+/** The one job `if:` the checker understands: skip draft pull requests. */
+export const DRAFT_SKIP_IF =
+  "github.event_name != 'pull_request' || !github.event.pull_request.draft";
+
+/** True when the job's `if:` is exactly `DRAFT_SKIP_IF`. */
 export function skipsDrafts(job: unknown): boolean {
   const cond = (job as Any)?.if;
-  return typeof cond === "string" && cond.includes("pull_request.draft");
+  return typeof cond === "string" && cond.trim() === DRAFT_SKIP_IF;
+}
+
+/**
+ * True when nothing in the job itself can skip it or rename its check run:
+ * no `needs`, no `if:` other than `DRAFT_SKIP_IF`, no `strategy.matrix` and no
+ * reusable-workflow `uses`. A skipped required job reports as passing, so any
+ * other condition fails closed.
+ */
+export function jobAlwaysReports(job: unknown): boolean {
+  if (job === null || typeof job !== "object") return false;
+  const j = job as Any;
+  if ("needs" in j || "uses" in j || j.strategy?.matrix !== undefined) {
+    return false;
+  }
+  return !("if" in j) || skipsDrafts(j);
 }
 
 // Activity types GitHub uses when `pull_request.types` is omitted.
@@ -73,6 +92,8 @@ const DEFAULT_PR_TYPES = ["opened", "synchronize", "reopened"];
  *   `base`. `branches`, `paths` and `paths-ignore` fail closed, as do `tags`
  *   and `tags-ignore` without `branches-ignore` (a tags-only push never runs
  *   for branch pushes).
+ * - An event value that is neither null nor an object fails closed.
+ * - When `job` is given it must pass `jobAlwaysReports`.
  */
 export function reportsOnPullRequestsInto(
   doc: unknown,
@@ -80,6 +101,7 @@ export function reportsOnPullRequestsInto(
   job?: unknown,
 ): boolean {
   // SIMPLE-ON-PURPOSE: accepts only literal branch filters and rejects other globs; upgrade when a required workflow needs a glob filter.
+  if (job !== undefined && !jobAlwaysReports(job)) return false;
   const drafts = skipsDrafts(job);
   const on = (doc as Any)?.on;
   const events: string[] = typeof on === "string"
@@ -98,7 +120,8 @@ export function reportsOnPullRequestsInto(
 }
 
 function pullRequestCovers(pr: Any, base: string, drafts: boolean): boolean {
-  if (pr === null || typeof pr !== "object") return !drafts;
+  if (pr === null) return !drafts;
+  if (typeof pr !== "object" || Array.isArray(pr)) return false;
   if ("paths" in pr || "paths-ignore" in pr || "branches-ignore" in pr) {
     return false;
   }
@@ -123,7 +146,8 @@ function pullRequestCovers(pr: Any, base: string, drafts: boolean): boolean {
 }
 
 function pushCovers(push: Any, base: string): boolean {
-  if (push === null || typeof push !== "object") return true;
+  if (push === null) return true;
+  if (typeof push !== "object" || Array.isArray(push)) return false;
   if ("branches" in push || "paths" in push || "paths-ignore" in push) {
     return false;
   }
@@ -309,6 +333,7 @@ Deno.test("reportsOnPullRequestsInto needs ready_for_review for a draft-skipping
   assert(skipsDrafts(job));
   assert(!skipsDrafts({ if: "always()" }));
   assert(!skipsDrafts({}));
+  assert(!skipsDrafts({ if: "!github.event.pull_request['draft']" }));
   assert(
     reportsOnPullRequestsInto(
       doc([...all, "ready_for_review"]),
@@ -339,6 +364,57 @@ Deno.test("reportsOnPullRequestsInto needs ready_for_review for a draft-skipping
       job,
     ),
   );
+});
+
+Deno.test("reportsOnPullRequestsInto fails closed on jobs that can be skipped", () => {
+  const pr = { on: { pull_request: null } };
+  const push = { on: "push" };
+  assert(jobAlwaysReports({}));
+  assert(jobAlwaysReports({ if: DRAFT_SKIP_IF }));
+  assert(reportsOnPullRequestsInto(push, "Develop", {}));
+  assert(reportsOnPullRequestsInto(push, "Develop", { if: DRAFT_SKIP_IF }));
+  assert(
+    !reportsOnPullRequestsInto(push, "Develop", {
+      if: "github.event_name == 'pull_request'",
+    }),
+  );
+  assert(!reportsOnPullRequestsInto(pr, "Develop", { if: false }));
+  assert(
+    !reportsOnPullRequestsInto(
+      {
+        on: { pull_request: { types: ["opened", "synchronize", "reopened"] } },
+      },
+      "Develop",
+      { if: "!github.event.pull_request['draft']" },
+    ),
+  );
+  assert(!reportsOnPullRequestsInto(pr, "Develop", { needs: ["x"] }));
+  assert(!reportsOnPullRequestsInto(pr, "Develop", { needs: "x" }));
+  assert(
+    !reportsOnPullRequestsInto(pr, "Develop", {
+      strategy: { matrix: { os: ["a"] } },
+    }),
+  );
+  assert(
+    reportsOnPullRequestsInto(pr, "Develop", {
+      strategy: { "fail-fast": false },
+    }),
+  );
+  assert(
+    !reportsOnPullRequestsInto(pr, "Develop", {
+      uses: "./.github/workflows/x.yml",
+    }),
+  );
+  assert(!reportsOnPullRequestsInto(pr, "Develop", null));
+});
+
+Deno.test("reportsOnPullRequestsInto fails closed on malformed event values", () => {
+  assert(reportsOnPullRequestsInto({ on: { push: null } }, "Develop"));
+  assert(!reportsOnPullRequestsInto({ on: { push: "x" } }, "Develop"));
+  assert(!reportsOnPullRequestsInto({ on: { push: ["Develop"] } }, "Develop"));
+  assert(reportsOnPullRequestsInto({ on: { pull_request: {} } }, "Develop"));
+  assert(!reportsOnPullRequestsInto({ on: { pull_request: true } }, "Develop"));
+  assert(!reportsOnPullRequestsInto({ on: { pull_request: [] } }, "Develop"));
 });
 
 Deno.test("reportsOnPullRequestsInto fails closed on negated branch patterns", () => {
