@@ -41,54 +41,97 @@ export function jobCheckNames(doc: unknown): string[] {
   );
 }
 
+/** The job object whose check-run name (see `jobCheckNames`) is `name`. */
+export function findJob(doc: unknown, name: string): Any {
+  const jobs = (doc as Any)?.jobs ?? {};
+  for (const [id, job] of Object.entries(jobs as Record<string, Any>)) {
+    if ((typeof job?.name === "string" ? job.name : id) === name) return job;
+  }
+  return undefined;
+}
+
+/** True when the job's `if:` skips draft pull requests. */
+export function skipsDrafts(job: unknown): boolean {
+  const cond = (job as Any)?.if;
+  return typeof cond === "string" && cond.includes("pull_request.draft");
+}
+
+// Activity types GitHub uses when `pull_request.types` is omitted.
+const DEFAULT_PR_TYPES = ["opened", "synchronize", "reopened"];
+
 /**
  * Conservative stand-in for GitHub's trigger semantics; fails closed.
- * A `pull_request` or `push` trigger with a `paths` or `paths-ignore` filter
- * does not count, as it does not fire for every pull request and a required
- * check behind it could stay pending forever. `branches-ignore` on
- * `pull_request` also fails closed.
+ * Returns true only when the trigger runs for every ordinary pull request head
+ * into `base`, so a required check behind it cannot stay pending forever:
+ * - `pull_request` counts with no filter, or with `branches` listing a literal
+ *   `base`, `*` or `**` and no `!` pattern. `paths`, `paths-ignore` and
+ *   `branches-ignore` fail closed. A `types` list must include `opened`,
+ *   `synchronize` and `reopened`, plus `ready_for_review` when `job` skips
+ *   drafts (the string/array/null forms use only the default types, so they
+ *   fail closed for such a job).
+ * - `push` counts with no filter, or with `branches-ignore` listing only
+ *   `base`. `branches`, `paths` and `paths-ignore` fail closed, as do `tags`
+ *   and `tags-ignore` without `branches-ignore` (a tags-only push never runs
+ *   for branch pushes).
  */
 export function reportsOnPullRequestsInto(
   doc: unknown,
   base: string,
+  job?: unknown,
 ): boolean {
   // SIMPLE-ON-PURPOSE: accepts only literal branch filters and rejects other globs; upgrade when a required workflow needs a glob filter.
+  const drafts = skipsDrafts(job);
   const on = (doc as Any)?.on;
-  if (typeof on === "string") return on === "pull_request" || on === "push";
-  if (Array.isArray(on)) {
-    return on.includes("pull_request") || on.includes("push");
+  const events: string[] = typeof on === "string"
+    ? [on]
+    : Array.isArray(on)
+    ? on
+    : [];
+  if (events.length > 0) {
+    return events.includes("push") ||
+      (events.includes("pull_request") && !drafts);
   }
   if (on === null || typeof on !== "object") return false;
+  return ("pull_request" in on &&
+    pullRequestCovers(on.pull_request, base, drafts)) ||
+    ("push" in on && pushCovers(on.push, base));
+}
 
-  if ("pull_request" in on) {
-    const pr = on.pull_request;
-    const filtered = pr !== null && typeof pr === "object" &&
-      ("paths" in pr || "paths-ignore" in pr || "branches-ignore" in pr);
-    if (!filtered) {
-      if (pr === null || typeof pr !== "object" || !("branches" in pr)) {
-        return true;
-      }
-      const branches = pr.branches;
-      if (
-        Array.isArray(branches) &&
-        branches.some((b: unknown) => b === base || b === "*" || b === "**")
-      ) {
-        return true;
-      }
-    }
+function pullRequestCovers(pr: Any, base: string, drafts: boolean): boolean {
+  if (pr === null || typeof pr !== "object") return !drafts;
+  if ("paths" in pr || "paths-ignore" in pr || "branches-ignore" in pr) {
+    return false;
   }
-  if ("push" in on) {
-    const push = on.push;
-    if (push === null || typeof push !== "object") return true;
-    if (!("branches" in push) && !("paths" in push || "paths-ignore" in push)) {
-      const ignore = push["branches-ignore"];
-      if (ignore === undefined || ignore === null) return true;
-      if (Array.isArray(ignore) && ignore.every((b: unknown) => b === base)) {
-        return true;
-      }
+  const needed = drafts
+    ? [...DEFAULT_PR_TYPES, "ready_for_review"]
+    : DEFAULT_PR_TYPES;
+  if ("types" in pr) {
+    const types = pr.types;
+    if (!Array.isArray(types) || !needed.every((t) => types.includes(t))) {
+      return false;
     }
+  } else if (drafts) {
+    return false;
   }
-  return false;
+  if (!("branches" in pr)) return true;
+  const branches = pr.branches;
+  return Array.isArray(branches) &&
+    !branches.some((b: unknown) =>
+      typeof b !== "string" || b.startsWith("!")
+    ) &&
+    branches.some((b: unknown) => b === base || b === "*" || b === "**");
+}
+
+function pushCovers(push: Any, base: string): boolean {
+  if (push === null || typeof push !== "object") return true;
+  if ("branches" in push || "paths" in push || "paths-ignore" in push) {
+    return false;
+  }
+  const ignore = push["branches-ignore"];
+  if (ignore === undefined || ignore === null) {
+    return !("tags" in push || "tags-ignore" in push);
+  }
+  return Array.isArray(ignore) && ignore.every((b: unknown) => b === base);
 }
 
 Deno.test("requiredContexts throws when the rule is missing", () => {
@@ -154,7 +197,9 @@ Deno.test("reportsOnPullRequestsInto handles pull_request filters", () => {
   assert(reportsOnPullRequestsInto({ on: { pull_request: null } }, "Develop"));
   assert(
     reportsOnPullRequestsInto(
-      { on: { pull_request: { types: ["opened"] } } },
+      {
+        on: { pull_request: { types: ["opened", "synchronize", "reopened"] } },
+      },
       "Develop",
     ),
   );
@@ -214,7 +259,9 @@ Deno.test("reportsOnPullRequestsInto fails closed on path filters", () => {
   );
   assert(
     reportsOnPullRequestsInto(
-      { on: { pull_request: { types: ["opened"] } } },
+      {
+        on: { pull_request: { types: ["opened", "synchronize", "reopened"] } },
+      },
       "Develop",
     ),
   );
@@ -237,6 +284,109 @@ Deno.test("reportsOnPullRequestsInto fails closed on path filters", () => {
       "Develop",
     ),
   );
+});
+
+Deno.test("reportsOnPullRequestsInto fails closed on pull_request types", () => {
+  const types = (t: unknown) => ({ on: { pull_request: { types: t } } });
+  const all = ["opened", "synchronize", "reopened"];
+  assert(reportsOnPullRequestsInto(types(all), "Develop"));
+  assert(!reportsOnPullRequestsInto(types(["closed"]), "Develop"));
+  assert(!reportsOnPullRequestsInto(types(["opened"]), "Develop"));
+  assert(!reportsOnPullRequestsInto(types(["opened", "reopened"]), "Develop"));
+  assert(!reportsOnPullRequestsInto(types("opened"), "Develop"));
+  assert(
+    reportsOnPullRequestsInto(types([...all, "ready_for_review"]), "Develop"),
+  );
+});
+
+Deno.test("reportsOnPullRequestsInto needs ready_for_review for a draft-skipping job", () => {
+  const job = {
+    if:
+      "github.event_name != 'pull_request' || !github.event.pull_request.draft",
+  };
+  const all = ["opened", "synchronize", "reopened"];
+  const doc = (t: string[]) => ({ on: { pull_request: { types: t } } });
+  assert(skipsDrafts(job));
+  assert(!skipsDrafts({ if: "always()" }));
+  assert(!skipsDrafts({}));
+  assert(
+    reportsOnPullRequestsInto(
+      doc([...all, "ready_for_review"]),
+      "Develop",
+      job,
+    ),
+  );
+  assert(!reportsOnPullRequestsInto(doc(all), "Develop", job));
+  assert(reportsOnPullRequestsInto(doc(all), "Develop", {}));
+  assert(
+    !reportsOnPullRequestsInto({ on: { pull_request: null } }, "Develop", job),
+  );
+  assert(!reportsOnPullRequestsInto({ on: "pull_request" }, "Develop", job));
+  assert(!reportsOnPullRequestsInto({ on: ["pull_request"] }, "Develop", job));
+  assert(
+    !reportsOnPullRequestsInto(
+      { on: { pull_request: { branches: ["Develop"] } } },
+      "Develop",
+      job,
+    ),
+  );
+  // A push trigger has no drafts, so draft skipping does not matter there.
+  assert(reportsOnPullRequestsInto({ on: "push" }, "Develop", job));
+  assert(
+    reportsOnPullRequestsInto(
+      { on: { push: { "branches-ignore": ["Develop"] } } },
+      "Develop",
+      job,
+    ),
+  );
+});
+
+Deno.test("reportsOnPullRequestsInto fails closed on negated branch patterns", () => {
+  const on = (branches: unknown) => ({ on: { pull_request: { branches } } });
+  assert(reportsOnPullRequestsInto(on(["**", "milestone/*"]), "Develop"));
+  assert(!reportsOnPullRequestsInto(on(["**", "!Develop"]), "Develop"));
+  assert(!reportsOnPullRequestsInto(on(["Develop", "!Dev*"]), "Develop"));
+  assert(!reportsOnPullRequestsInto(on(["Develop", 5]), "Develop"));
+  assert(!reportsOnPullRequestsInto(on("Develop"), "Develop"));
+});
+
+Deno.test("reportsOnPullRequestsInto fails closed on tag-only push triggers", () => {
+  const push = (p: unknown) => ({ on: { push: p } });
+  assert(!reportsOnPullRequestsInto(push({ tags: ["v*"] }), "Develop"));
+  assert(
+    !reportsOnPullRequestsInto(push({ "tags-ignore": ["v*"] }), "Develop"),
+  );
+  assert(
+    reportsOnPullRequestsInto(
+      push({ tags: ["v*"], "branches-ignore": ["Develop"] }),
+      "Develop",
+    ),
+  );
+  assert(
+    reportsOnPullRequestsInto(
+      push({ "tags-ignore": ["v*"], "branches-ignore": ["Develop"] }),
+      "Develop",
+    ),
+  );
+  assert(
+    !reportsOnPullRequestsInto(
+      push({ tags: ["v*"], branches: ["Develop"] }),
+      "Develop",
+    ),
+  );
+});
+
+Deno.test("findJob returns the job behind a check-run name", () => {
+  const doc = {
+    jobs: { semgrep: { name: "Semgrep SAST scan", if: "x" }, quality: {} },
+  };
+  assertEquals(findJob(doc, "Semgrep SAST scan"), {
+    name: "Semgrep SAST scan",
+    if: "x",
+  });
+  assertEquals(findJob(doc, "quality"), {});
+  assertEquals(findJob(doc, "semgrep"), undefined);
+  assertEquals(findJob({}, "quality"), undefined);
 });
 
 async function readRuleset(): Promise<Any> {
@@ -307,7 +457,8 @@ Deno.test("every required check is a job that reports on pull requests into Deve
       );
       continue;
     }
-    if (!reportsOnPullRequestsInto(matches[0].doc, "Develop")) {
+    const job = findJob(matches[0].doc, context);
+    if (!reportsOnPullRequestsInto(matches[0].doc, "Develop", job)) {
       offenders.push(
         `${context}: ${
           matches[0].file

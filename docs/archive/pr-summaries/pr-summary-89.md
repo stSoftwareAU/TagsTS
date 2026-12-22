@@ -7,7 +7,7 @@ requires `quality`, `spellcheck`, `actionlint`, `shellcheck` and
 `Semgrep SAST scan` alongside the current `gitleaks`, `markdownlint` and
 `dependency-review`, each tied to the GitHub Actions app (integration_id 15368).
 A new test, `test/RequiredChecks.ts`, fails if any required context stops
-matching a workflow job that reports on pull requests into `Develop`.
+matching a workflow job that runs on every pull request into `Develop`.
 CONTRIBUTING.md documents the checks and the command an admin runs to apply the
 ruleset. Applying it to the live repository needs admin rights this run does not
 have, so that step is still open. Part of #89.
@@ -32,11 +32,16 @@ have, so that step is still open. Part of #89.
   `rules` array. Only the five contexts are added. `bypass_actors` is left out,
   because the worker cannot read it without admin rights.
 - `reportsOnPullRequestsInto` is a conservative stand-in for GitHub's trigger
-  matching and fails closed. It accepts only a literal `Develop`, `*` or `**` in
-  `pull_request.branches`, and a `push` trigger whose `branches-ignore` lists
-  only `Develop`. It rejects `paths`/`paths-ignore` filters and
-  `pull_request.branches-ignore`, because a required check behind any of those
-  can stay pending forever. The limit is marked with `SIMPLE-ON-PURPOSE`.
+  matching and fails closed: it returns true only for a trigger that runs on
+  every ordinary PR head into `Develop`. For `pull_request` it accepts no
+  filter, or `branches` listing a literal `Develop`, `*` or `**` with no `!`
+  pattern. It rejects `paths`, `paths-ignore` and `branches-ignore`. A `types`
+  list must include `opened`, `synchronize` and `reopened`, and also
+  `ready_for_review` when the job's `if:` skips drafts. For `push` it accepts
+  no filter or a `branches-ignore` listing only `Develop`, and rejects
+  `branches`, `paths`, `paths-ignore`, and `tags`/`tags-ignore` without
+  `branches-ignore` (a tags-only push never runs for branch pushes). The limit
+  is marked with `SIMPLE-ON-PURPOSE`.
 - `quality.yml` keeps its `push` trigger. Its job commits fmt/lint fixes back
   using the `ACTIONS_PUSH` secret, so adding a `pull_request` trigger would be a
   design change, not a safe edit. The issue's alternative was to "confirm the
@@ -91,11 +96,15 @@ flowchart LR
     the rules array or the checks array is missing.
   - Unit tests for `jobCheckNames`: the job `name` wins over the job id
     (`Semgrep SAST scan`), and the id is used when there is no string name.
-  - Unit tests for `reportsOnPullRequestsInto`. It covers string, array and
-    object triggers, and pairs each refusal with a near-identical allowed case.
-    Refused: `branches: [main]`, `branches-ignore: ["**"]`, `push` limited to
-    `Develop`, `paths`/`paths-ignore` on either trigger, and
-    `pull_request.branches-ignore`.
+  - Unit tests for `reportsOnPullRequestsInto`, `skipsDrafts` and `findJob`.
+    They cover string, array and object triggers, and pair each refusal with a
+    near-identical allowed case. Refused: `branches: [main]`,
+    `branches-ignore: ["**"]`, `push` limited to `Develop`, `paths`/
+    `paths-ignore` on either trigger, `pull_request.branches-ignore`,
+    `types: [closed]`, `[opened]` or `[opened, reopened]`, a string `types`,
+    `branches: ["**", "!Develop"]`, a non-string branch entry, `push` with only
+    `tags` or `tags-ignore`, and a draft-skipping job whose trigger lacks
+    `ready_for_review`.
   - Live tests on the committed file. The ruleset requires exactly the eight
     contexts, each with integration_id 15368, and keeps Develop's existing
     protection. Each required context matches exactly one workflow job that
@@ -104,13 +113,18 @@ flowchart LR
 - Seen failing first: the three live tests failed with
   `NotFound … readfile '.github/rulesets/Develop-2.json'` before the ruleset
   file existed, and pass with it.
+- Seen failing first: the previous helper returned true for `push` with only
+  `tags: ["v*"]` or `tags-ignore: ["v*"]`, `pull_request.types: [closed]` and
+  `branches: ["**", "!Develop"]`. The current helper returns false for each.
 - `deno test --allow-read=. test/RequiredChecks.ts test/ContributingDocs.ts`
   passed. `test/ContributingDocs.ts` still passes after the CONTRIBUTING.md
   edit.
-- `./quality.sh < /dev/null` on the final code: `ok | 228 passed | 0 failed`.
+- `./quality.sh < /dev/null` on the final code: `ok | 233 passed | 0 failed`.
 - cspell (`.github/workflows/cspell.json`) and markdownlint-cli2 reported no
   issues for the changed files.
-- No existing test was edited.
+- No test that existed on `Develop` was edited. The two `types: ["opened"]`
+  allowed cases added earlier on this branch now list
+  `opened, synchronize, reopened`, since `[opened]` alone is now refused.
 
 ## Not done / not checked
 
