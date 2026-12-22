@@ -48,6 +48,39 @@ It lints, type-checks, formats and runs the full test suite. CI runs the same
 gate (`quality.yml`) on every branch other than `Develop`, so a change that
 fails locally will fail in CI too.
 
+## Required status checks
+
+`.github/rulesets/Develop-2.json` holds the intended `Develop-2` ruleset for
+`Develop`, which requires these checks to pass before merge:
+
+- `pr-quality` (`pr-quality.yml`)
+- `spellcheck` (`spellcheck.yaml`)
+- `actionlint` (`actionlint.yml`)
+- `shellcheck` (`shellcheck.yml`)
+- `Semgrep SAST scan` (`semgrep.yml`)
+- `gitleaks` (`gitleaks.yml`)
+- `markdownlint` (`markdown-lint.yml`)
+- `dependency-review` (`dependency-review.yml`)
+
+`test/RequiredChecks.ts` fails if a listed check stops matching a job with a
+`pull_request` trigger that covers pull requests into `Develop` (so renaming a
+job or dropping its trigger is caught). A `push`-only trigger does not count,
+because a push in a fork never fires here.
+
+GitHub does not apply the file automatically. The live ruleset only matches the
+file once a repository admin applies it with:
+
+```bash
+gh api -X PUT repos/stSoftwareAU/TagsTS/rulesets/20903678 --input .github/rulesets/Develop-2.json
+```
+
+Note: `quality` (`quality.yml`) commits fmt/lint fixes back with a repository
+secret, so it runs only on `push` to every branch except `Develop` and never
+reports on pull requests from forks. It is therefore not a required check.
+`pr-quality` (`pr-quality.yml`) is its read-only counterpart: it runs on
+`pull_request` with no secret, checks `deno fmt --check`, `deno lint`,
+`deno check` and the tests, and reports on every pull request, forks included.
+
 ## Version bumps
 
 You do not normally edit the version in `deno.json` yourself.
