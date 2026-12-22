@@ -45,13 +45,14 @@ export function jobCheckNames(doc: unknown): string[] {
  * Conservative stand-in for GitHub's trigger semantics; fails closed.
  * A `pull_request` or `push` trigger with a `paths` or `paths-ignore` filter
  * does not count, as it does not fire for every pull request and a required
- * check behind it could stay pending forever.
+ * check behind it could stay pending forever. `branches-ignore` on
+ * `pull_request` also fails closed.
  */
-// SIMPLE-ON-PURPOSE: accepts only literal branch filters and rejects other globs; upgrade when a required workflow needs a glob filter.
 export function reportsOnPullRequestsInto(
   doc: unknown,
   base: string,
 ): boolean {
+  // SIMPLE-ON-PURPOSE: accepts only literal branch filters and rejects other globs; upgrade when a required workflow needs a glob filter.
   const on = (doc as Any)?.on;
   if (typeof on === "string") return on === "pull_request" || on === "push";
   if (Array.isArray(on)) {
@@ -61,21 +62,19 @@ export function reportsOnPullRequestsInto(
 
   if ("pull_request" in on) {
     const pr = on.pull_request;
-    const pathFiltered = pr !== null && typeof pr === "object" &&
-      ("paths" in pr || "paths-ignore" in pr);
-    if (
-      !pathFiltered &&
-      (pr === null || typeof pr !== "object" || !("branches" in pr))
-    ) {
-      return true;
-    }
-    const branches = pr?.branches;
-    if (
-      !pathFiltered &&
-      Array.isArray(branches) &&
-      branches.some((b: unknown) => b === base || b === "*" || b === "**")
-    ) {
-      return true;
+    const filtered = pr !== null && typeof pr === "object" &&
+      ("paths" in pr || "paths-ignore" in pr || "branches-ignore" in pr);
+    if (!filtered) {
+      if (pr === null || typeof pr !== "object" || !("branches" in pr)) {
+        return true;
+      }
+      const branches = pr.branches;
+      if (
+        Array.isArray(branches) &&
+        branches.some((b: unknown) => b === base || b === "*" || b === "**")
+      ) {
+        return true;
+      }
     }
   }
   if ("push" in on) {
@@ -156,6 +155,12 @@ Deno.test("reportsOnPullRequestsInto handles pull_request filters", () => {
   assert(
     reportsOnPullRequestsInto(
       { on: { pull_request: { types: ["opened"] } } },
+      "Develop",
+    ),
+  );
+  assert(
+    !reportsOnPullRequestsInto(
+      { on: { pull_request: { "branches-ignore": ["Develop"] } } },
       "Develop",
     ),
   );
