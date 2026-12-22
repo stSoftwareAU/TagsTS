@@ -48,6 +48,36 @@ It lints, type-checks, formats and runs the full test suite. CI runs the same
 gate (`quality.yml`) on every branch other than `Develop`, so a change that
 fails locally will fail in CI too.
 
+## Required status checks
+
+`.github/rulesets/Develop-2.json` holds the intended `Develop-2` ruleset for
+`Develop`, which requires these checks to pass before merge:
+
+- `quality` (`quality.yml`)
+- `spellcheck` (`spellcheck.yaml`)
+- `actionlint` (`actionlint.yml`)
+- `shellcheck` (`shellcheck.yml`)
+- `Semgrep SAST scan` (`semgrep.yml`)
+- `gitleaks` (`gitleaks.yml`)
+- `markdownlint` (`markdown-lint.yml`)
+- `dependency-review` (`dependency-review.yml`)
+
+`test/RequiredChecks.ts` fails if a listed check stops matching a job that runs
+on pull requests into `Develop` (so renaming a job or dropping its trigger is
+caught).
+
+GitHub does not apply the file automatically. The live ruleset only matches the
+file once a repository admin applies it with:
+
+```bash
+gh api -X PUT repos/stSoftwareAU/TagsTS/rulesets/20903678 --input .github/rulesets/Develop-2.json
+```
+
+Note: `quality` runs on `push` to every branch except `Develop` (it commits
+fmt/lint fixes back with a repository secret), so it reports on pull requests
+from branches in this repository but not on pull requests from forks. Push the
+branch to this repository instead of opening a fork PR.
+
 ## Version bumps
 
 You do not normally edit the version in `deno.json` yourself.
